@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://api.github.com; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Mensalidades">
+<meta name="format-detection" content="telephone=no,date=no">
+<meta name="theme-color" content="#1D1D1F">
+<link rel="apple-touch-icon" href="icone.png">
+<link rel="icon" href="icone.png">
+<title>Mensalidades</title>
+<style>
+*{box-sizing:border-box;margin:0}
+[hidden]{display:none!important}
+body{font:17px/1.45 -apple-system,system-ui,"Segoe UI",sans-serif;background:#1D1D1F;color:#fff;min-height:100vh;padding:calc(env(safe-area-inset-top) + 22px) 18px calc(env(safe-area-inset-bottom) + 28px);-webkit-text-size-adjust:100%}
+main{max-width:460px;margin:0 auto}
+h1{font-size:27px;margin-bottom:18px}
+h1 i{display:block;width:44px;height:5px;border-radius:3px;background:#FFC814;margin-top:8px}
+.cx{background:#fff;color:#1D1D1F;border-radius:18px;padding:20px;margin-bottom:16px}
+.cx h2{font-size:20px;line-height:1.25}
+.cx p{margin-top:8px;color:#55555B}
+.linha{display:flex;justify-content:space-between;gap:12px;margin-top:10px}
+.linha span{color:#66666C}
+.sit{margin-top:14px;padding:11px 14px;border-radius:11px;font-weight:700;background:#E7F3EC;color:#116237}
+.sit.at{background:#FFF1C7;color:#7A5200}.sit.bl{background:#FCE4E4;color:#A5151B}.sit.nd{background:#EEEEF0;color:#55555B}
+button{font:inherit;font-weight:700;width:100%;min-height:54px;border:0;border-radius:13px;margin-top:12px;background:#157A43;color:#fff;padding:10px}
+button.s{background:#EEEEF0;color:#1D1D1F}
+button.e{background:transparent;color:#C9C9CE;min-height:46px}
+button:disabled{opacity:.5}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #FFC814;outline-offset:2px}
+label{display:block;font-weight:700;margin-bottom:8px}
+input,textarea{font:inherit;width:100%;border:2px solid #CFCFD4;border-radius:13px;padding:13px;color:#1D1D1F;background:#fff}
+input{font-size:26px;text-align:center;letter-spacing:.3em}
+textarea{height:90px;font-size:16px}
+.msg{margin-top:12px;font-weight:600;min-height:1.4em}
+.msg.er{color:#A5151B}.msg.ok{color:#116237}
+.dica{background:#2F2F33;color:#E3E3E7}.dica p{color:#C9C9CE}
+</style>
+</head>
+<body>
+<main>
+  <h1>Mensalidades<i></i></h1>
+
+  <section class="cx" id="semAcesso" hidden>
+    <h2>Celular ainda não ligado</h2>
+    <p>No computador, abra o programa Mensalidades, clique em <b>Ligar no celular</b> e aponte a câmera do iPhone para o QR Code.</p>
+    <p>Se você já ligou e o ícone abriu nesta tela, cole aqui o acesso copiado no Safari:</p>
+    <textarea id="colar" aria-label="Acesso copiado" autocomplete="off" autocapitalize="off" spellcheck="false" style="margin-top:12px"></textarea>
+    <button id="btColar">Usar este acesso</button>
+    <div class="msg er" id="msgColar" role="alert"></div>
+  </section>
+
+  <form class="cx" id="entrada" hidden>
+    <label for="pin">Digite seu PIN</label>
+    <input id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="20">
+    <button id="btEntrar">Entrar</button>
+    <div class="msg er" id="msgPin" role="alert"></div>
+  </form>
+
+  <div id="painel" hidden>
+    <div id="lista"></div>
+    <section class="cx dica" id="dica" hidden>
+      <h2>Deixe na tela do iPhone</h2>
+      <p>Toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.</p>
+      <p>Se o ícone pedir o acesso, volte aqui, toque no botão abaixo e cole lá.</p>
+      <button class="s" id="btCopiar">Copiar acesso</button>
+    </section>
+    <button class="e" id="btAtualizar">Atualizar</button>
+    <button class="e" id="btSair">Bloquear</button>
+  </div>
+</main>
+<script>
+"use strict";
+(() => {
+  const $ = id => document.getElementById(id), API = "https://api.github.com/repos/", GUARDA = "acesso";
+  const te = new TextEncoder(), td = new TextDecoder();
+  const b64 = u => { let s = ""; for (const b of new Uint8Array(u)) s += String.fromCharCode(b); return btoa(s); };
+  const de64 = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+  const b64u = u => b64(u).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const num = u => BigInt("0x" + [...u].map(b => b.toString(16).padStart(2, "0")).join(""));
+  const bytes = (n, t) => Uint8Array.from(n.toString(16).padStart(t * 2, "0").match(/../g), h => parseInt(h, 16));
+  const inv = (a, m) => { let [r0, r1, s0, s1] = [m, a % m, 0n, 1n]; while (r1) { const q = r0 / r1; [r0, r1] = [r1, r0 - q * r1]; [s0, s1] = [s1, s0 - q * s1]; } return ((s0 % m) + m) % m; };
+  const PSS = { name: "RSA-PSS", hash: "SHA-256" }, SAL = { name: "RSA-PSS", saltLength: 32 };
+  let ac = null, saiu = 0;   // ac = { priv, pub, token, clientes }: so na memoria, some ao bloquear
+
+  // ---------- acesso (vem no QR Code, depois do #; o navegador nunca manda isso para o site) ----------
+  const limpa = t => { const m = String(t || "").match(/([A-Za-z0-9_-]{200,})\s*$/); return m ? m[1] : ""; };
+  function guardado() {
+    const h = limpa(location.hash.slice(1));
+    try { if (h) localStorage.setItem(GUARDA, h); return h || localStorage.getItem(GUARDA) || ""; } catch (e) { return h; }
+  }
+  // formato: sal(16) iv(12) cifrado[ p(192) q(192) json ]
+  async function abrir(blob, pin) {
+    const d = de64(blob), base = await crypto.subtle.importKey("raw", te.encode(pin), "PBKDF2", false, ["deriveKey"]);
+    const k = await crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: d.slice(0, 16), iterations: 600000 }, base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+    const c = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: d.slice(16, 28) }, k, d.slice(28)));
+    const p = num(c.slice(0, 192)), q = num(c.slice(192, 384)), j = JSON.parse(td.decode(c.slice(384))), e = 65537n;
+    const x = inv(e, (p - 1n) * (q - 1n)), n = b64u(bytes(p * q, 384)), f = (v, t) => b64u(bytes(v, t));
+    const pubJ = { kty: "RSA", n, e: "AQAB" };
+    return {
+      priv: await crypto.subtle.importKey("jwk", { ...pubJ, d: f(x, 384), p: f(p, 192), q: f(q, 192), dp: f(x % (p - 1n), 192), dq: f(x % (q - 1n), 192), qi: f(inv(q, p), 192) }, PSS, false, ["sign"]),
+      pub: await crypto.subtle.importKey("jwk", pubJ, PSS, false, ["verify"]), token: j.t || "", clientes: j.c
+    };
+  }
+
+  // ---------- liberacao ----------
+  async function ler(cod, id) {   // confere a assinatura; null = nao vale
+    try {
+      const [a, s] = cod.replace(/\s/g, "").split("."), d = de64(a);
+      if (!await crypto.subtle.verify(SAL, ac.pub, de64(s), d)) return null;
+      const j = JSON.parse(td.decode(d)); return j.id === id ? { ...j, cod: cod.trim() } : null;
+    } catch (e) { return null; }
+  }
+  const agora = ms => new Date(ms).toISOString().slice(0, 19) + "Z";
+  async function assinar(c, vence, anterior) {
+    // sempre mais nova que a anterior, mesmo com o relogio do celular atrasado (o PDV recusa liberacao velha)
+    const ms = Math.max(Date.now(), anterior ? Date.parse(anterior.emitida) + 1000 : 0);
+    const d = te.encode(JSON.stringify({ id: c.i, vence, emitida: agora(ms), tol: c.o }));
+    return b64(d) + "." + b64(await crypto.subtle.sign(SAL, ac.priv, d));
+  }
+  function proximo(v, dia) {   // mes seguinte, no dia combinado (29 vira 28 em fevereiro e depois volta)
+    let [a, m] = v.split("-").map(Number); m++; if (m > 12) { m = 1; a++; }
+    const d = Math.min(dia, new Date(Date.UTC(a, m, 0)).getUTCDate());
+    return `${a}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  }
+  const br = v => v.split("-").reverse().join("/");
+  const dias = v => { const h = new Date(); return Math.round((Date.parse(v) - Date.UTC(h.getFullYear(), h.getMonth(), h.getDate())) / 864e5); };
+
+  // ---------- GitHub ----------
+  async function gh(c, op = {}) {
+    const h = { Accept: "application/vnd.github+json", ...(ac.token ? { Authorization: "Bearer " + ac.token } : {}) };
+    const ct = new AbortController(), t = setTimeout(() => ct.abort(), 20000);
+    try { return await fetch(API + c.r + "/contents/licenca.txt" + (op.method ? "" : "?t=" + Date.now()), { ...op, headers: h, signal: ct.signal, cache: "no-store" }); }
+    catch (e) { throw new Error("Sem internet. Tente de novo."); } finally { clearTimeout(t); }
+  }
+  function falha(r) {
+    if (r.status === 401) return "O acesso ao GitHub venceu. Refaça o Ligar no celular no computador.";
+    if (r.status === 403 || r.status === 404) return "O GitHub não autorizou. Confira se o acesso inclui o repositório deste cliente.";
+    return "O GitHub não aceitou (" + r.status + "). Tente de novo.";
+  }
+  const local = c => { try { return localStorage.getItem("lib_" + c.i) || ""; } catch (e) { return ""; } };
+  async function atual(c) {   // a mais nova entre a publicada e a gerada neste celular
+    const r = await gh(c); let sha = null, pub = null;
+    if (r.ok) { const j = await r.json(); sha = j.sha; pub = await ler(td.decode(de64(j.content.replace(/\s/g, ""))), c.i); if (!pub) throw new Error("A liberação publicada não confere. Resolva pelo computador."); }
+    else if (r.status !== 404) throw new Error(falha(r));
+    const meu = await ler(local(c), c.i);
+    return { sha, pub, lib: meu && (!pub || meu.emitida > pub.emitida) ? meu : pub };
+  }
+  async function publicar(c, cod, sha) {
+    const quem = { name: "PDV", email: "333134295+thiagoicloud09-dotcom@users.noreply.github.com" };
+    const r = await gh(c, { method: "PUT", body: JSON.stringify({ message: "atualiza", content: btoa(cod), committer: quem, author: quem, ...(sha ? { sha } : {}) }) });
+    if (!r.ok) throw new Error(falha(r));
+  }
+
+  // ---------- telas ----------
+  const el = (t, cls, txt) => { const e = document.createElement(t); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+  function mostrar(q) { for (const i of ["semAcesso", "entrada", "painel"]) $(i).hidden = i !== q; }
+  function bloquear() { ac = null; $("lista").replaceChildren(); $("pin").value = ""; $("msgPin").textContent = ""; mostrar(guardado() ? "entrada" : "semAcesso"); }
+
+  async function cartao(c, cx, aviso) {
+    cx.replaceChildren(el("h2", "", c.n), el("p", "", "Consultando…"));
+    let a; try { a = await atual(c); } catch (e) {
+      const b = el("button", "s", "Tentar de novo"); b.onclick = () => cartao(c, cx); cx.replaceChildren(el("h2", "", c.n), el("div", "msg er", e.message), b); return;
+    }
+    if (!ac) return;
+    const l = a.lib, linha = (k, v) => { const d = el("div", "linha"); d.append(el("span", "", k), el("b", "", v)); return d; };
+    cx.replaceChildren(el("h2", "", c.n), linha("Mensalidade", "R$ " + Number(c.v).toFixed(2).replace(".", ",")), linha("Vencimento", l ? br(l.vence) : "não definido"));
+    if (!l) { cx.append(el("div", "sit nd", "Defina o primeiro vencimento no computador")); return; }
+    const d = dias(l.vence), f = d + c.o + 1;
+    cx.append(d > 0 ? el("div", "sit", `Em dia. Vence em ${d} dia${d > 1 ? "s" : ""}`) : d === 0 ? el("div", "sit at", "Vence hoje") : f > 0 ? el("div", "sit at", `Atrasado. Bloqueia em ${f} dia${f > 1 ? "s" : ""}`) : el("div", "sit bl", "Bloqueado"));
+    const pend = !a.pub || l.emitida > a.pub.emitida, msg = el("div", "msg", ""); msg.setAttribute("role", "status");
+    if (aviso) { msg.textContent = aviso.t; msg.className = "msg " + aviso.c; }
+    const bt = el("button", "", "Recebi o pagamento"); bt.onclick = () => confirmar(c, cx, l); cx.append(bt);
+    if (pend && ac.token) {
+      const r = el("button", "s", "Enviar liberação de novo");
+      r.onclick = async () => { r.disabled = true; try { await publicar(c, l.cod, a.sha); cartao(c, cx, { t: "Enviado.", c: "ok" }); } catch (e) { r.disabled = false; msg.textContent = e.message; msg.className = "msg er"; } };
+      cx.append(r);
+    }
+    const w = el("button", "s", "Mandar código no WhatsApp");
+    w.onclick = async () => {
+      try { if (navigator.share) await navigator.share({ text: l.cod }); else { await navigator.clipboard.writeText(l.cod); msg.textContent = "Código copiado."; msg.className = "msg ok"; } }
+      catch (e) { if (e.name !== "AbortError") { msg.textContent = "Não consegui compartilhar."; msg.className = "msg er"; } }
+    };
+    cx.append(w, msg);
+  }
+  function confirmar(c, cx, l) {
+    const n = proximo(l.vence, c.d || +l.vence.slice(8)), adiant = dias(l.vence) > 31;
+    const p = el("p"); p.append("Confirma que pagou a mensalidade de ", el("b", "", br(l.vence)), "?");
+    const sim = el("button", "", "Sim, liberar até " + br(n)), nao = el("button", "s", "Voltar");
+    cx.replaceChildren(el("h2", "", c.n), p, ...(adiant ? [el("div", "sit at", "Atenção: este cliente já está pago até " + br(l.vence))] : []), sim, nao);
+    nao.onclick = () => cartao(c, cx);
+    sim.onclick = async () => {
+      sim.disabled = nao.disabled = true; sim.textContent = "Liberando…";
+      try {
+        const a = await atual(c);   // alguem liberou pelo computador enquanto esta tela estava aberta?
+        if (!a.lib || a.lib.emitida !== l.emitida) { cartao(c, cx, { t: "O vencimento mudou agora há pouco. Confira antes de liberar.", c: "er" }); return; }
+        const cod = await assinar(c, n, l); try { localStorage.setItem("lib_" + c.i, cod); } catch (e) { }
+        if (!ac.token) { cartao(c, cx, { t: "Código gerado. Mande no WhatsApp para o cliente colar.", c: "ok" }); return; }
+        try { await publicar(c, cod, a.sha); cartao(c, cx, { t: "Liberado até " + br(n) + ".", c: "ok" }); }
+        catch (e) { cartao(c, cx, { t: e.message + " O código foi gerado, mas não foi enviado.", c: "er" }); }
+      } catch (e) { cartao(c, cx, { t: e.message, c: "er" }); }
+    };
+  }
+  function painel() {
+    mostrar("painel"); $("dica").hidden = !!navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+    $("lista").replaceChildren(...ac.clientes.map(c => { const cx = el("section", "cx"); cartao(c, cx); return cx; }));
+  }
+
+  $("entrada").onsubmit = async ev => {
+    ev.preventDefault(); const b = $("btEntrar"), m = $("msgPin"); b.disabled = true; b.textContent = "Abrindo…"; m.textContent = "";
+    try { ac = await abrir(guardado(), $("pin").value.trim()); $("pin").value = ""; $("pin").blur(); painel(); }
+    catch (e) { ac = null; $("pin").value = ""; m.textContent = "PIN incorreto."; }
+    b.disabled = false; b.textContent = "Entrar";
+  };
+  $("btColar").onclick = () => {
+    const t = limpa($("colar").value.trim()); if (!t) { $("msgColar").textContent = "Este texto não é um acesso válido."; return; }
+    try { localStorage.setItem(GUARDA, t); } catch (e) { } $("colar").value = ""; $("msgColar").textContent = ""; bloquear();
+  };
+  $("btCopiar").onclick = async () => { try { await navigator.clipboard.writeText(location.origin + location.pathname + "#" + guardado()); $("btCopiar").textContent = "Copiado"; } catch (e) { $("btCopiar").textContent = "Não consegui copiar"; } };
+  $("btAtualizar").onclick = () => ac && painel(); $("btSair").onclick = bloquear;
+  addEventListener("hashchange", bloquear);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) saiu = Date.now(); else if (ac && Date.now() - saiu > 120000) bloquear(); });
+  bloquear();
+})();
+</script>
+</body>
+</html>
