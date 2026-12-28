@@ -30,13 +30,17 @@ h1 i{display:block;width:44px;height:5px;border-radius:3px;background:#FFC814;ma
 .sit{margin-top:14px;padding:11px 14px;border-radius:11px;font-weight:700;background:#E7F3EC;color:#116237}
 .sit.at{background:#FFF1C7;color:#7A5200}.sit.bl{background:#FCE4E4;color:#A5151B}.sit.nd{background:#EEEEF0;color:#55555B}
 button{font:inherit;font-weight:700;width:100%;min-height:54px;border:0;border-radius:13px;margin-top:12px;background:#157A43;color:#fff;padding:10px}
+button.r{background:#A5151B}
 button.s{background:#EEEEF0;color:#1D1D1F}
 button.e{background:transparent;color:#C9C9CE;min-height:46px}
 button:disabled{opacity:.5}
 button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #FFC814;outline-offset:2px}
 label{display:block;font-weight:700;margin-bottom:8px}
 input,textarea{font:inherit;width:100%;border:2px solid #CFCFD4;border-radius:13px;padding:13px;color:#1D1D1F;background:#fff}
-input{font-size:26px;text-align:center;letter-spacing:.3em}
+#pin{font-size:26px;text-align:center;letter-spacing:.3em}
+input[type=date]{min-height:54px;-webkit-appearance:none;appearance:none}
+.cx label{margin-top:14px}.cx form label:first-child,#entrada label{margin-top:0}
+.op{display:flex;align-items:center;gap:12px;font-weight:500}.op input{width:26px;height:26px;flex:none}
 textarea{height:90px;font-size:16px}
 .msg{margin-top:12px;font-weight:600;min-height:1.4em}
 .msg.er{color:#A5151B}.msg.ok{color:#116237}
@@ -118,16 +122,17 @@ textarea{height:90px;font-size:16px}
     } catch (e) { return null; }
   }
   const agora = ms => new Date(ms).toISOString().slice(0, 19) + "Z";
-  async function assinar(c, vence, anterior) {
+  const diaDe = (c, l) => (l && l.dia) || c.d || (l ? +l.vence.slice(8) : 0);
+  async function assinar(c, vence, dia, bloq, anterior) {
     // sempre mais nova que a anterior, mesmo com o relogio do celular atrasado (o PDV recusa liberacao velha)
     const ms = Math.max(Date.now(), anterior ? Date.parse(anterior.emitida) + 1000 : 0);
-    const d = te.encode(JSON.stringify({ id: c.i, vence, emitida: agora(ms), tol: c.o }));
+    const d = te.encode(JSON.stringify({ id: c.i, vence, emitida: agora(ms), tol: c.o, dia, bloq }));
     return b64(d) + "." + b64(await crypto.subtle.sign(SAL, ac.priv, d));
   }
-  function proximo(v, dia) {   // mes seguinte, no dia combinado (29 vira 28 em fevereiro e depois volta)
-    let [a, m] = v.split("-").map(Number); m++; if (m > 12) { m = 1; a++; }
-    const d = Math.min(dia, new Date(Date.UTC(a, m, 0)).getUTCDate());
-    return `${a}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  function proximo(v, dia) {   // proxima data no dia combinado (29 vira 28 em fevereiro e depois volta)
+    let [a, m] = v.split("-").map(Number);
+    const em = () => `${a}-${String(m).padStart(2, "0")}-${String(Math.min(dia, new Date(Date.UTC(a, m, 0)).getUTCDate())).padStart(2, "0")}`;
+    if (em() > v) return em(); m++; if (m > 12) { m = 1; a++; } return em();
   }
   const br = v => v.split("-").reverse().join("/");
   const dias = v => { const h = new Date(); return Math.round((Date.parse(v) - Date.UTC(h.getFullYear(), h.getMonth(), h.getDate())) / 864e5); };
@@ -171,39 +176,52 @@ textarea{height:90px;font-size:16px}
     if (!ac) return;
     const l = a.lib, linha = (k, v) => { const d = el("div", "linha"); d.append(el("span", "", k), el("b", "", v)); return d; };
     cx.replaceChildren(el("h2", "", c.n), linha("Mensalidade", "R$ " + Number(c.v).toFixed(2).replace(".", ",")), linha("Vencimento", l ? br(l.vence) : "não definido"));
-    if (!l) { cx.append(el("div", "sit nd", "Defina o primeiro vencimento no computador")); return; }
-    const d = dias(l.vence), f = d + c.o + 1;
-    cx.append(d > 0 ? el("div", "sit", `Em dia. Vence em ${d} dia${d > 1 ? "s" : ""}`) : d === 0 ? el("div", "sit at", "Vence hoje") : f > 0 ? el("div", "sit at", `Atrasado. Bloqueia em ${f} dia${f > 1 ? "s" : ""}`) : el("div", "sit bl", "Bloqueado"));
-    const pend = !a.pub || l.emitida > a.pub.emitida, msg = el("div", "msg", ""); msg.setAttribute("role", "status");
+    const msg = el("div", "msg", ""); msg.setAttribute("role", "status");
     if (aviso) { msg.textContent = aviso.t; msg.className = "msg " + aviso.c; }
-    const bt = el("button", "", "Recebi o pagamento"); bt.onclick = () => confirmar(c, cx, l); cx.append(bt);
-    if (pend && ac.token) {
-      const r = el("button", "s", "Enviar liberação de novo");
-      r.onclick = async () => { r.disabled = true; try { await publicar(c, l.cod, a.sha); cartao(c, cx, { t: "Enviado.", c: "ok" }); } catch (e) { r.disabled = false; msg.textContent = e.message; msg.className = "msg er"; } };
-      cx.append(r);
+    const bot = (t, cls, f) => { const b = el("button", cls, t); b.onclick = f; cx.append(b); return b; };
+    if (!l) { cx.append(el("div", "sit nd", "Primeiro vencimento ainda não definido")); bot("Definir vencimento", "", () => mudar(c, cx, null)); cx.append(msg); return; }
+    const d = dias(l.vence), f = d + c.o + 1;
+    cx.append(l.bloq ? el("div", "sit bl", "Bloqueado por você") : d > 0 ? el("div", "sit", `Em dia. Vence em ${d} dia${d > 1 ? "s" : ""}`) : d === 0 ? el("div", "sit at", "Vence hoje") : f > 0 ? el("div", "sit at", `Atrasado. Bloqueia em ${f} dia${f > 1 ? "s" : ""}`) : el("div", "sit bl", "Bloqueado por falta de pagamento"));
+    if (ac.token && (!a.pub || l.emitida > a.pub.emitida)) {
+      const r = bot("Enviar de novo", "s", async () => { r.disabled = true; try { await publicar(c, l.cod, a.sha); cartao(c, cx, { t: "Enviado.", c: "ok" }); } catch (e) { r.disabled = false; msg.textContent = e.message; msg.className = "msg er"; } });
     }
-    const w = el("button", "s", "Mandar código no WhatsApp");
-    w.onclick = async () => {
+    bot("Recebi o pagamento", "", () => {
+      const n = proximo(l.vence, diaDe(c, l)), p = el("p"); p.append("Confirma que pagou a mensalidade de ", el("b", "", br(l.vence)), "?");
+      confirmar(c, cx, l, { corpo: [p, ...(dias(l.vence) > 31 ? [el("div", "sit at", "Atenção: este cliente já está pago até " + br(l.vence))] : []), ...(l.bloq ? [el("p", "", "O sistema também será desbloqueado.")] : [])], sim: "Sim, liberar até " + br(n), vence: n, dia: diaDe(c, l), bloq: false, feito: "Liberado até " + br(n) + "." });
+    });
+    bot("Mudar vencimento", "s", () => mudar(c, cx, l));
+    if (l.bloq) bot("Desbloquear", "s", () => confirmar(c, cx, l, { corpo: [el("p", "", "Desbloquear o sistema? O vencimento continua " + br(l.vence) + "."), ...(f <= 0 ? [el("div", "sit at", "Essa mensalidade está vencida: ele continua bloqueado até você receber o pagamento ou mudar o vencimento.")] : [])], sim: "Sim, desbloquear", vence: l.vence, dia: diaDe(c, l), bloq: false, feito: "Desbloqueado." }));
+    else bot("Bloquear sistema", "r", () => confirmar(c, cx, l, { corpo: [el("p", "", "Ninguém entra no sistema até você desbloquear."), el("p", "", "Se o caixa estiver aberto, ele termina o turno e fecha.")], sim: "Sim, bloquear", cls: "r", vence: l.vence, dia: diaDe(c, l), bloq: true, feito: "Bloqueio enviado." }));
+    bot("Mandar código no WhatsApp", "s", async () => {
       try { if (navigator.share) await navigator.share({ text: l.cod }); else { await navigator.clipboard.writeText(l.cod); msg.textContent = "Código copiado."; msg.className = "msg ok"; } }
       catch (e) { if (e.name !== "AbortError") { msg.textContent = "Não consegui compartilhar."; msg.className = "msg er"; } }
-    };
-    cx.append(w, msg);
+    });
+    cx.append(msg);
   }
-  function confirmar(c, cx, l) {
-    const n = proximo(l.vence, c.d || +l.vence.slice(8)), adiant = dias(l.vence) > 31;
-    const p = el("p"); p.append("Confirma que pagou a mensalidade de ", el("b", "", br(l.vence)), "?");
-    const sim = el("button", "", "Sim, liberar até " + br(n)), nao = el("button", "s", "Voltar");
-    cx.replaceChildren(el("h2", "", c.n), p, ...(adiant ? [el("div", "sit at", "Atenção: este cliente já está pago até " + br(l.vence))] : []), sim, nao);
-    nao.onclick = () => cartao(c, cx);
+  function mudar(c, cx, l) {
+    const fm = el("form"), dt = el("input"), rot = el("label", "", "Novo vencimento"), op = el("label", "op"), fx = el("input"), er = el("div", "msg er", "");
+    dt.type = "date"; dt.id = "dt_" + c.i; rot.htmlFor = dt.id; dt.value = l ? l.vence : ""; dt.required = true; fx.type = "checkbox"; fx.checked = true; op.append(fx, "Vencer sempre nesse dia do mês"); er.setAttribute("role", "alert");
+    const ok = el("button", "", "Continuar"), vo = el("button", "s", "Voltar"); vo.type = "button"; vo.onclick = () => cartao(c, cx);
+    fm.append(rot, dt, op, ok, vo, er); cx.replaceChildren(el("h2", "", c.n), fm);
+    fm.onsubmit = ev => {
+      ev.preventDefault(); const v = dt.value; if (!/^\d{4}-\d\d-\d\d$/.test(v) || Math.abs(dias(v)) > 400) { er.textContent = "Confira a data."; return; }
+      const dia = fx.checked || !l ? +v.slice(8) : diaDe(c, l), f = dias(v) + c.o + 1;
+      confirmar(c, cx, l, { corpo: [el("p", "", "Mudar o vencimento para " + br(v) + "?"), el("p", "", "Depois desse, vence todo dia " + dia + "."), ...(f <= 0 ? [el("div", "sit bl", "Com essa data o sistema já fica bloqueado.")] : []), ...(l && l.bloq ? [el("p", "", "O sistema também será desbloqueado.")] : [])], sim: "Sim, mudar para " + br(v), vence: v, dia, bloq: false, feito: "Vencimento mudado para " + br(v) + "." });
+    };
+  }
+  // x = { corpo, sim, cls, vence, dia, bloq, feito }
+  function confirmar(c, cx, l, x) {
+    const sim = el("button", x.cls || "", x.sim), nao = el("button", "s", "Voltar");
+    cx.replaceChildren(el("h2", "", c.n), ...x.corpo, sim, nao); nao.onclick = () => cartao(c, cx);
     sim.onclick = async () => {
-      sim.disabled = nao.disabled = true; sim.textContent = "Liberando…";
+      sim.disabled = nao.disabled = true; sim.textContent = "Enviando…";
       try {
-        const a = await atual(c);   // alguem liberou pelo computador enquanto esta tela estava aberta?
-        if (!a.lib || a.lib.emitida !== l.emitida) { cartao(c, cx, { t: "O vencimento mudou agora há pouco. Confira antes de liberar.", c: "er" }); return; }
-        const cod = await assinar(c, n, l); try { localStorage.setItem("lib_" + c.i, cod); } catch (e) { }
+        const a = await atual(c);   // alguem mudou pelo computador enquanto esta tela estava aberta?
+        if ((a.lib ? a.lib.emitida : "") !== (l ? l.emitida : "")) { cartao(c, cx, { t: "Este cliente mudou agora há pouco. Confira antes de continuar.", c: "er" }); return; }
+        const cod = await assinar(c, x.vence, x.dia, x.bloq, l); try { localStorage.setItem("lib_" + c.i, cod); } catch (e) { }
         if (!ac.token) { cartao(c, cx, { t: "Código gerado. Mande no WhatsApp para o cliente colar.", c: "ok" }); return; }
-        try { await publicar(c, cod, a.sha); cartao(c, cx, { t: "Liberado até " + br(n) + ".", c: "ok" }); }
-        catch (e) { cartao(c, cx, { t: e.message + " O código foi gerado, mas não foi enviado.", c: "er" }); }
+        try { await publicar(c, cod, a.sha); cartao(c, cx, { t: x.feito + " Chega no cliente em alguns minutos.", c: "ok" }); }
+        catch (e) { cartao(c, cx, { t: e.message + " NÃO foi enviado.", c: "er" }); }
       } catch (e) { cartao(c, cx, { t: e.message, c: "er" }); }
     };
   }
